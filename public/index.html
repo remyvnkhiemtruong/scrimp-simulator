@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SHRIMP-SORT MK1 · Mô phỏng vận hành 3D</title>
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<style>
+  :root {
+    --bg-panel: #14181d;
+    --bg-elev: #1b2128;
+    --bg-input: #0f1317;
+    --border: #2a333d;
+    --text: #e8edf2;
+    --muted: #8b98a6;
+    --accent: #0ea5e9;
+    --accent-hover: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --radius: 4px;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #dbe2e7; color: var(--text);
+    font-family: var(--sans); font-size: 12.5px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #viewport {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    cursor: grab;
+  }
+  #viewport:active { cursor: grabbing; }
+
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* TOP INSTRUMENT BAR (44px) */
+  #topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 44px;
+    background: var(--bg-panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; z-index: 20; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .brand-mark {
+    width: 8px; height: 20px; background: var(--accent); border-radius: 2px;
+  }
+  .brand-title { font-weight: 700; font-size: 13px; letter-spacing: 0.04em; }
+  .brand-sub { color: var(--muted); font-size: 11.5px; border-left: 1px solid var(--border); padding-left: 10px; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--bg-input); border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: var(--radius);
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; }
+  .status-dot.run { background: var(--ok); }
+  .status-dot.warn { background: var(--warn); }
+  .status-dot.stop { background: var(--err); }
+
+  .cam-bar { display: flex; align-items: center; gap: 4px; }
+  .cam-btn {
+    background: transparent; color: var(--muted);
+    border: 1px solid transparent; border-radius: var(--radius);
+    padding: 5px 9px; font-size: 11.5px; font-weight: 500;
+    cursor: pointer; white-space: nowrap;
+  }
+  .cam-btn:hover { color: var(--text); background: var(--bg-elev); }
+  .cam-btn.active {
+    color: var(--text); background: var(--bg-elev); border-color: var(--border);
+  }
+
+  .top-right { display: flex; align-items: center; gap: 8px; }
+  .btn-outline {
+    background: var(--bg-elev); color: var(--text);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn-outline:hover { border-color: var(--accent); }
+
+  /* LOW-CONFIDENCE INLINE ALERT BANNER */
+  #lowConfBanner {
+    position: fixed; top: 54px; left: 14px; z-index: 18;
+    background: #2b2111; border: 1px solid var(--warn); border-radius: var(--radius);
+    padding: 8px 12px; display: flex; align-items: center; gap: 12px;
+    font-size: 12px; color: #fde68a;
+  }
+  #lowConfBanner[hidden] { display: none; }
+  #btnResume {
+    background: var(--warn); color: #111; border: 0; border-radius: var(--radius);
+    padding: 4px 10px; font-weight: 700; font-size: 11.5px; cursor: pointer;
+  }
+
+  /* RIGHT COLLAPSIBLE ENGINEERING DRAWER (316px) */
+  #drawer {
+    position: fixed; top: 44px; right: 0; bottom: 0; width: 316px;
+    background: var(--bg-panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; z-index: 15;
+    transition: transform 0.2s ease;
+  }
+  #drawer.collapsed { transform: translateX(100%); }
+
+  .tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid var(--border); background: var(--bg-input);
+  }
+  .tab-btn {
+    background: transparent; color: var(--muted); border: 0;
+    border-bottom: 2px solid transparent; padding: 10px 6px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); background: var(--bg-panel); }
+
+  .tab-body { flex: 1; overflow-y: auto; padding: 14px; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  .sec-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted);
+    margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--border);
+  }
+  .sec-title:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+  /* ACTION BUTTONS */
+  .act-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+  .btn {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 7px 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; background: var(--bg-elev); color: var(--text);
+  }
+  .btn:hover { border-color: #4b5a69; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #09131a; }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-danger { background: #3b1719; border-color: #7f1d1d; color: #fecaca; }
+  .btn-danger:hover { background: #521d20; }
+
+  /* FORM CONTROLS */
+  .field { margin-bottom: 10px; }
+  .field-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 4px; font-size: 12px; color: #c7d1db;
+  }
+  .field-val { font-family: var(--mono); color: var(--accent); font-size: 11.5px; }
+  select, input[type="number"] {
+    width: 100%; background: var(--bg-input); color: var(--text);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 6px 8px; font-size: 12px; font-family: var(--sans);
+  }
+  input[type="number"] { font-family: var(--mono); }
+  input[type="number"]:disabled { opacity: 0.45; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
+
+  .chk-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: #c7d1db; margin-top: 8px; cursor: pointer;
+  }
+
+  /* KPI METRICS */
+  .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .kpi-box {
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 8px 10px;
+  }
+  .kpi-lbl { font-size: 11px; color: var(--muted); }
+  .kpi-num { font-family: var(--mono); font-size: 17px; font-weight: 700; margin-top: 2px; color: var(--text); }
+
+  /* LOAD-CELL SCALES */
+  .scale-row { margin-bottom: 9px; }
+  .scale-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .scale-head small { color: var(--muted); }
+  .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .scale-bar { height: 5px; background: var(--bg-input); border-radius: 2px; overflow: hidden; }
+  .scale-bar > div { height: 100%; transition: width 0.25s ease; }
+
+  /* SERIAL LOG */
+  #serialLog {
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-radius: var(--radius); height: 180px; overflow-y: auto;
+    padding: 6px 8px; font-family: var(--mono); font-size: 11px; line-height: 1.5;
+  }
+  .log-row { display: flex; gap: 7px; border-bottom: 1px solid #1a2026; padding: 2px 0; }
+  .log-ts { color: #5c6a78; flex-shrink: 0; }
+  .log-ok { color: #86efac; }
+  .log-warn { color: #fcd34d; }
+  .log-err { color: #fca5a5; }
+  .log-info { color: #cbd5e1; }
+
+  /* FAO THERMAL MODEL */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fao-out {
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px; margin-top: 10px;
+  }
+  .fao-line {
+    display: flex; justify-content: space-between; padding: 3px 0;
+    font-size: 12px; color: var(--muted);
+  }
+  .fao-line strong { color: var(--text); font-family: var(--mono); }
+  .fao-total {
+    border-top: 1px solid var(--border); margin-top: 6px; padding-top: 8px;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .fao-total span { font-weight: 600; color: var(--text); }
+  .fao-total strong { font-family: var(--mono); font-size: 18px; color: var(--accent); }
+
+  /* ROUTE & OXYGEN / ICE PREDICTION */
+  .route-card {
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 9px 10px; margin-bottom: 10px;
+  }
+  .route-vis {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11px;
+  }
+  .route-track {
+    flex: 1; height: 2px; background: repeating-linear-gradient(90deg, var(--accent) 0 5px, transparent 5px 9px);
+    position: relative;
+  }
+  .route-meta {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;
+  }
+  .route-pill {
+    background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 3px; padding: 5px 7px;
+  }
+  .route-pill span { display: block; font-size: 10px; color: var(--muted); }
+  .route-pill strong { font-family: var(--mono); font-size: 13px; color: var(--text); }
+  .o2-box {
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-left: 3px solid var(--ok); border-radius: var(--radius);
+    padding: 9px 10px; margin-top: 8px;
+  }
+  .o2-total {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px;
+  }
+  .o2-total strong { font-family: var(--mono); font-size: 17px; color: var(--ok); }
+  .note-muted {
+    font-size: 11px; color: var(--muted); line-height: 1.45; margin: 8px 0 0;
+  }
+
+  /* GPS MAP PICKER */
+  .map-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 4px; margin-bottom: 6px;
+  }
+  .map-pick-group { display: flex; gap: 4px; }
+  .pick-btn {
+    background: var(--bg-elev); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 3px;
+    padding: 4px 7px; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .pick-btn.active-a { background: #0c3322; border-color: var(--ok); color: #86efac; }
+  .pick-btn.active-b { background: #3b1719; border-color: var(--err); color: #fecaca; }
+  #mapContainer {
+    width: 100%; height: 195px; border-radius: 3px;
+    border: 1px solid var(--border); overflow: hidden; background: #1a232c;
+    margin-bottom: 6px;
+  }
+  .gps-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;
+  }
+  .gps-tag {
+    font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+    background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 3px; padding: 4px 6px;
+  }
+  .gps-tag strong { display: block; color: var(--text); font-size: 11px; margin-top: 1px; }
+  .gps-dot-a { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 4px; }
+  .gps-dot-b { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--err); margin-right: 4px; }
+
+  /* EXPANDED GPS MAP OVERLAY */
+  #mapModal {
+    position: fixed; inset: 54px 330px 14px 14px; z-index: 25;
+    background: var(--bg-panel); border: 1px solid var(--accent);
+    border-radius: var(--radius); display: none; flex-direction: column;
+    overflow: hidden;
+  }
+  #mapModal.open { display: flex; }
+  .map-modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    background: var(--bg-input); gap: 8px;
+  }
+  .map-modal-title { font-weight: 700; font-size: 12.5px; }
+  #mapModalBody { flex: 1; width: 100%; background: #1a232c; }
+  .leaflet-container { font-family: var(--sans); }
+  .gps-pin {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid #ffffff; color: #ffffff;
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+  }
+  .gps-pin.pin-a { background: #16a34a; }
+  .gps-pin.pin-b { background: #dc2626; }
+
+  /* PLACE NAME SEARCH / AUTOCOMPLETE */
+  .place-row { position: relative; margin-bottom: 6px; }
+  .place-input-wrap { display: flex; gap: 4px; align-items: center; }
+  .place-badge {
+    width: 20px; height: 26px; border-radius: 3px; flex-shrink: 0;
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .place-badge.a { background: #16a34a; }
+  .place-badge.b { background: #dc2626; }
+  .place-input {
+    flex: 1; min-width: 0; background: var(--bg-elev); color: var(--text);
+    border: 1px solid var(--border); border-radius: 3px;
+    padding: 5px 7px; font-size: 11.5px; font-family: var(--sans);
+  }
+  .place-input:focus { outline: none; border-color: var(--accent); }
+  .place-btn {
+    background: var(--bg-elev); color: var(--text);
+    border: 1px solid var(--border); border-radius: 3px;
+    padding: 5px 8px; font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+  }
+  .place-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .suggest-list {
+    position: absolute; left: 24px; right: 0; top: 100%; margin-top: 2px;
+    background: #10151a; border: 1px solid var(--accent); border-radius: 3px;
+    max-height: 150px; overflow-y: auto; z-index: 40; display: none;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+  }
+  .suggest-list.open { display: block; }
+  .suggest-item {
+    padding: 6px 8px; font-size: 11.5px; color: var(--text);
+    border-bottom: 1px solid #1e2730; cursor: pointer; line-height: 1.35;
+  }
+  .suggest-item:last-child { border-bottom: 0; }
+  .suggest-item:hover { background: #1c2936; }
+  .suggest-item small { display: block; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .modal-search-bar {
+    display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
+    padding: 8px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+  }
+
+  .ref-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+  .ref-table th, .ref-table td {
+    text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border);
+  }
+  .ref-table th { color: var(--muted); font-weight: 600; }
+
+  /* BOTTOM-LEFT LIVE NC900 CAMERA PIP */
+  #pipWrap {
+    position: fixed; left: 14px; bottom: 14px; z-index: 14;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden; width: 282px;
+  }
+  .pip-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 5px 9px; border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .rec-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; margin-right: 6px; }
+  #camFeed { display: block; width: 280px; height: 175px; background: #0c0f12; }
+
+  /* BOTTOM-CENTER SIGNAL PIPELINE */
+  #pipeline {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 12; display: flex; align-items: center; gap: 4px;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 5px 8px;
+  }
+  .pipe-node {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 7px; border-radius: 3px; background: var(--bg-input);
+    border: 1px solid var(--border); font-family: var(--mono);
+    font-size: 10.5px; color: var(--muted); transition: border-color 0.12s, color 0.12s;
+  }
+  .pipe-node::before {
+    content: ""; width: 5px; height: 5px; border-radius: 50%; background: #3b4652;
+  }
+  .pipe-node.active { border-color: var(--accent); color: var(--text); }
+  .pipe-node.active::before { background: var(--accent); }
+  .pipe-sep { color: #475569; font-family: var(--mono); font-size: 11px; }
+
+  /* 3D COMPONENT INSPECTOR CARD (CLICK ANY PART) */
+  #inspector {
+    position: fixed; left: 14px; top: 58px; width: 282px; z-index: 16;
+    background: var(--bg-panel); border: 1px solid var(--accent);
+    border-radius: var(--radius); padding: 11px 12px; display: none;
+  }
+  #inspector.open { display: block; }
+  .insp-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+  #inspTitle { font-weight: 700; font-size: 13px; color: var(--text); }
+  #btnCloseInsp {
+    background: transparent; border: 0; color: var(--muted);
+    font-size: 14px; cursor: pointer; padding: 0 2px; line-height: 1;
+  }
+  #btnCloseInsp:hover { color: var(--text); }
+  #inspSpec {
+    font-family: var(--mono); font-size: 11px; color: var(--accent);
+    margin: 4px 0 6px;
+  }
+  #inspDesc { font-size: 12px; color: #c7d1db; line-height: 1.45; margin: 0; }
+
+  @media (max-width: 1024px) {
+    .brand-sub, #pipeline { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="viewport"></canvas>
+
+<!-- TOP BAR -->
+<header id="topbar">
+  <div class="brand">
+    <div class="brand-mark"></div>
+    <span class="brand-title">SHRIMP-SORT MK1</span>
+    <span class="brand-sub">Thiết bị phân loại tôm AI &amp; Dự báo bảo quản · 120×40×45 cm</span>
+  </div>
+
+  <nav class="cam-bar" aria-label="Góc nhìn 3D">
+    <button class="cam-btn active" data-cam="overview">Tổng thể</button>
+    <button class="cam-btn" data-cam="vision">Buồng NC900</button>
+    <button class="cam-btn" data-cam="servos">Trạm gạt MG996R</button>
+    <button class="cam-btn" data-cam="scales">Cân HX711</button>
+    <button class="cam-btn" data-cam="control">Tủ điện IP65</button>
+  </nav>
+
+  <div class="top-right">
+    <div class="status-pill">
+      <span id="statusDot" class="status-dot run"></span>
+      <span id="statusText">ĐANG VẬN HÀNH</span>
+    </div>
+    <button id="btnToggleDrawer" class="btn-outline">Bảng điều khiển</button>
+  </div>
+</header>
+
+<!-- LOW CONFIDENCE INLINE BANNER -->
+<div id="lowConfBanner" hidden>
+  <span>AI phát hiện mẫu độ tin cậy &lt; 60%. Đã tạm dừng cấp liệu để kiểm tra.</span>
+  <button id="btnResume">Tiếp tục</button>
+</div>
+
+<!-- 3D HARDWARE INSPECTOR (CLICK ANY PART ON THE MACHINE) -->
+<aside id="inspector">
+  <div class="insp-head">
+    <div id="inspTitle">—</div>
+    <button id="btnCloseInsp" title="Đóng">×</button>
+  </div>
+  <div id="inspSpec">—</div>
+  <p id="inspDesc"></p>
+</aside>
+
+<!-- LIVE VIRTUAL CAMERA NC900 FEED (PIP) -->
+<section id="pipWrap">
+  <div class="pip-head">
+    <span><i class="rec-dot"></i>CAMERA NC900 (4K · 120°)</span>
+    <span class="mono">LIVE FEED</span>
+  </div>
+  <canvas id="camFeed"></canvas>
+</section>
+
+<!-- HARDWARE SIGNAL PIPELINE -->
+<div id="pipeline" aria-label="Luồng tín hiệu phần cứng">
+  <span class="pipe-node" data-pipe="nc900">NC900</span>
+  <span class="pipe-sep">/</span>
+  <span class="pipe-node" data-pipe="yolo">YOLO</span>
+  <span class="pipe-sep">/</span>
+  <span class="pipe-node" data-pipe="usb">USB-COM3</span>
+  <span class="pipe-sep">/</span>
+  <span class="pipe-node" data-pipe="uno">UNO R3</span>
+  <span class="pipe-sep">/</span>
+  <span class="pipe-node" data-pipe="servo">MG996R</span>
+  <span class="pipe-sep">/</span>
+  <span class="pipe-node" data-pipe="hx711">HX711</span>
+</div>
+
+<!-- RIGHT DOCKED ENGINEERING DRAWER -->
+<aside id="drawer">
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="control">Vận hành</button>
+    <button class="tab-btn" data-tab="telemetry">Giám sát</button>
+    <button class="tab-btn" data-tab="fao">Bảo quản</button>
+  </div>
+
+  <div class="tab-body">
+    <!-- TAB 1: CONTROL -->
+    <div id="tab-control" class="tab-pane active">
+      <div class="sec-title">Điều khiển dây chuyền</div>
+      <div class="act-row">
+        <button id="btnStart" class="btn btn-primary">Chạy</button>
+        <button id="btnStop" class="btn btn-danger">Dừng</button>
+        <button id="btnReset" class="btn">Đặt lại</button>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><label for="modeSelect">Cấu hình 4 thùng đầu ra</label></div>
+        <select id="modeSelect">
+          <option value="species">Theo loài (L1 Sú · R1 Thẻ · L2 Càng xanh · R2 Lỗi)</option>
+          <option value="size">Theo kích thước (L1 Nhỏ · R1 Vừa · L2 Lớn · R2 Lỗi)</option>
+        </select>
+      </div>
+
+      <div class="sec-title">Thông số cơ khí &amp; AI</div>
+      <div class="field">
+        <div class="field-head"><label for="rngSpeed">Tốc độ băng tải (v)</label><span id="valSpeed" class="field-val">160 mm/s</span></div>
+        <input type="range" id="rngSpeed" min="60" max="280" step="10" value="160">
+      </div>
+      <div class="field">
+        <div class="field-head"><label for="rngRate">Nhịp cấp liệu</label><span id="valRate" class="field-val">30 con/phút</span></div>
+        <input type="range" id="rngRate" min="10" max="70" step="5" value="30">
+      </div>
+      <div class="field">
+        <div class="field-head"><label for="rngAcc">Độ chính xác mô hình AI</label><span id="valAcc" class="field-val">92%</span></div>
+        <input type="range" id="rngAcc" min="60" max="100" step="1" value="92">
+      </div>
+      <div class="field">
+        <div class="field-head"><label for="rngCmd">Tỷ lệ đúng lệnh servo MG996R</label><span id="valCmd" class="field-val">95%</span></div>
+        <input type="range" id="rngCmd" min="60" max="100" step="1" value="95">
+      </div>
+      <div class="field">
+        <div class="field-head"><label for="rngDead">Tỷ lệ mẫu lỗi / chết</label><span id="valDead" class="field-val">8%</span></div>
+        <input type="range" id="rngDead" min="0" max="30" step="1" value="8">
+      </div>
+
+      <label class="chk-row">
+        <input type="checkbox" id="chkAutoPause">
+        <span>Tự dừng cấp liệu khi độ tin cậy AI &lt; 60%</span>
+      </label>
+
+      <div class="sec-title">Thao tác trên mô hình 3D</div>
+      <p style="margin:0;color:var(--muted);line-height:1.5">
+        Nhấp chuột trực tiếp vào bất kỳ bộ phận nào (Camera NC900, Servo MG996R, Cân Load-cell HX711, Tủ Arduino Uno R3) để xem thông số kỹ thuật. Kéo chuột trái để xoay, chuột phải để dịch chuyển, lăn chuột để thu phóng.
+      </p>
+    </div>
+
+    <!-- TAB 2: TELEMETRY -->
+    <div id="tab-telemetry" class="tab-pane">
+      <div class="sec-title">Chỉ số thực nghiệm (Bảng 3.2–3.4)</div>
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-lbl">Đã xử lý</div><div id="kpiCount" class="kpi-num">0</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Chính xác AI</div><div id="kpiAcc" class="kpi-num">—</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đúng lệnh gạt</div><div id="kpiCmd" class="kpi-num">—</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Năng suất</div><div id="kpiRate" class="kpi-num">0.0 kg/h</div></div>
+      </div>
+
+      <div class="sec-title">Khối lượng tích lũy (4× Load-cell 20kg)</div>
+      <div id="binScales"></div>
+
+      <div class="sec-title">Nhật ký truyền lệnh (USB Serial)</div>
+      <div id="serialLog"></div>
+    </div>
+
+    <!-- TAB 3: ROUTE, GPS MAP, OXYGEN & FAO THERMAL PRESERVATION -->
+    <div id="tab-fao" class="tab-pane">
+      <div class="sec-title">Chọn GPS trên bản đồ (Điểm A → Điểm B)</div>
+      <div class="route-card">
+        <div class="place-row">
+          <div class="place-input-wrap">
+            <span class="place-badge a">A</span>
+            <input id="inPlaceA" class="place-input" type="text" placeholder="Nhập địa danh xuất phát (VD: Cảng Sông Đốc, Cà Mau)" autocomplete="off">
+            <button id="btnFindA" class="place-btn" type="button">Tìm</button>
+          </div>
+          <div id="sugA" class="suggest-list"></div>
+        </div>
+        <div class="place-row">
+          <div class="place-input-wrap">
+            <span class="place-badge b">B</span>
+            <input id="inPlaceB" class="place-input" type="text" placeholder="Nhập địa danh điểm đến (VD: Chợ Bình Điền, Cần Thơ)" autocomplete="off">
+            <button id="btnFindB" class="place-btn" type="button">Tìm</button>
+          </div>
+          <div id="sugB" class="suggest-list"></div>
+        </div>
+
+        <div class="map-toolbar">
+          <div class="map-pick-group">
+            <button id="btnPickA" class="pick-btn active-a" type="button">Chấm A</button>
+            <button id="btnPickB" class="pick-btn" type="button">Chấm B</button>
+            <button id="btnSwapAB" class="pick-btn" type="button" title="Đổi chiều A ↔ B">A ⇄ B</button>
+          </div>
+          <button id="btnExpandMap" class="pick-btn" type="button">Mở rộng</button>
+        </div>
+
+        <div id="mapContainer" title="Nhấp lên bản đồ hoặc kéo ghim A/B để chọn tọa độ GPS"></div>
+
+        <div class="gps-grid">
+          <div class="gps-tag"><span class="gps-dot-a"></span>GPS A (Xuất phát)<strong id="outGpsA">9.1769, 105.1524</strong></div>
+          <div class="gps-tag"><span class="gps-dot-b"></span>GPS B (Điểm đích)<strong id="outGpsB">10.7068, 106.6054</strong></div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:6px">
+          <div class="field" style="margin-bottom:0">
+            <div class="field-head"><label for="routeOrigin">Chọn nhanh A</label></div>
+            <select id="routeOrigin"></select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <div class="field-head"><label for="routeDest">Chọn nhanh B</label></div>
+            <select id="routeDest"></select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field" style="margin-bottom:0">
+            <div class="field-head"><label for="inDist">Quãng đường (km)</label></div>
+            <input type="number" id="inDist" value="298" min="1" step="5">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <div class="field-head"><label for="inTruckSpd">Tốc độ xe (km/h)</label></div>
+            <input type="number" id="inTruckSpd" value="55" min="20" max="100" step="5">
+          </div>
+        </div>
+        <div class="route-meta">
+          <div class="route-pill"><span>Quãng đường (<span id="routeSrcLbl">GPS</span>)</span><strong id="outDistKm">298 km</strong></div>
+          <div class="route-pill"><span>Thời gian vận chuyển (t)</span><strong id="outEtaHr">5.9 giờ</strong></div>
+        </div>
+      </div>
+
+      <div class="sec-title">Khối lượng &amp; Loài vận chuyển</div>
+      <div class="field">
+        <div class="field-head"><label for="massSource">Nguồn khối lượng tôm (m)</label></div>
+        <select id="massSource">
+          <option value="sim">Tự động từ 4 cân Load-cell mô phỏng</option>
+          <option value="man">Nhập thủ công (ví dụ báo cáo: 10 kg)</option>
+        </select>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <div class="field-head"><label for="massManual">Khối lượng (kg)</label></div>
+          <input type="number" id="massManual" value="10" step="0.5" min="0" disabled>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="o2Species">Nhóm loài (O₂)</label></div>
+          <select id="o2Species">
+            <option value="mix">Hỗn hợp (từ máy)</option>
+            <option value="su">Tôm sú</option>
+            <option value="the">Tôm thẻ chân trắng</option>
+            <option value="cang">Tôm càng xanh</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="sec-title">Dự báo lượng Oxi (Vận chuyển tôm sống)</div>
+      <div class="grid-2">
+        <div class="field"><div class="field-head"><label for="inWaterT">Nhiệt độ nước (°C)</label></div><input type="number" id="inWaterT" value="20" min="14" max="32" step="1"></div>
+        <div class="field"><div class="field-head"><label for="inO2Safety">Hệ số dự phòng</label></div><input type="number" id="inO2Safety" value="1.5" min="1.0" max="3.0" step="0.1"></div>
+      </div>
+      <div class="o2-box">
+        <div class="fao-line"><span>Tiêu thụ O₂ lý thuyết</span><strong id="outO2Gram">0.0 g</strong></div>
+        <div class="fao-line"><span>Lưu lượng sục khí đề xuất</span><strong id="outO2Flow">0.00 L/phút</strong></div>
+        <div class="fao-line"><span>Quy đổi bình O₂ 40L (150 bar)</span><strong id="outO2Tank">0.00 bình</strong></div>
+        <div class="o2-total"><span>Thể tích khí O₂ cần nạp</span><strong id="outO2Liter">0.0 L</strong></div>
+      </div>
+
+      <div class="sec-title">Dự báo lượng đá (FAO · Mục 2.5 · Tôm tươi)</div>
+      <div class="grid-2">
+        <div class="field"><div class="field-head"><label for="inT1">T1 ban đầu (°C)</label></div><input type="number" id="inT1" value="25"></div>
+        <div class="field"><div class="field-head"><label for="inTenv">Tenv môi trường (°C)</label></div><input type="number" id="inTenv" value="30"></div>
+        <div class="field"><div class="field-head"><label for="inT2">T2 mục tiêu (°C)</label></div><input type="number" id="inT2" value="0"></div>
+        <div class="field"><div class="field-head"><label for="inTime">Thời gian t (giờ)</label></div><input type="number" id="inTime" value="6.0" step="0.5"></div>
+        <div class="field"><div class="field-head"><label for="inArea">Diện tích A (m²)</label></div><input type="number" id="inArea" value="0.8" step="0.1"></div>
+        <div class="field"><div class="field-head"><label for="inU">Hệ số U (W/m²·K)</label></div><input type="number" id="inU" value="1.0" step="0.1"></div>
+      </div>
+
+      <div class="fao-out">
+        <div class="fao-line"><span>Khối lượng tôm (m)</span><strong id="outMass">0.00 kg</strong></div>
+        <div class="fao-line"><span>Nhiệt làm lạnh tôm (Qs)</span><strong id="outQs">0.0 kJ</strong></div>
+        <div class="fao-line"><span>Nhiệt xâm nhập thùng (Qp)</span><strong id="outQp">0.0 kJ</strong></div>
+        <div class="fao-line"><span>Tổng nhiệt lượng (Qtotal)</span><strong id="outQtotal">0.0 kJ</strong></div>
+        <div class="fao-line"><span>Lượng đá khuyến nghị (+15%)</span><strong id="outIceSafe">0.00 kg</strong></div>
+        <div class="fao-total"><span>Lượng đá lý thuyết (Mđá)</span><strong id="outIce">0.00 kg</strong></div>
+      </div>
+
+      <p class="note-muted">
+        Lưu ý kỹ thuật: Mđá tính theo cân bằng nhiệt 0°C cho tôm tươi ướp đá (Mục 2.5); lượng O₂ áp dụng khi vận chuyển tôm sống trong nước mát (18–22°C, Q₁₀ = 2.0).
+      </p>
+
+      <div class="sec-title">Tham chiếu bảo quản tôm tươi (Bảng 3.5)</div>
+      <table class="ref-table">
+        <thead><tr><th>Loài tôm</th><th>Điều kiện</th><th>Thời gian</th></tr></thead>
+        <tbody>
+          <tr><td>Tôm sú</td><td>Ướp đá</td><td class="mono">8–9 ngày</td></tr>
+          <tr><td>Tôm thẻ</td><td>Ướp đá ngay</td><td class="mono">9 ngày</td></tr>
+          <tr><td>Tôm càng xanh</td><td>0°C</td><td class="mono">≤ 3–5 ngày</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</aside>
+
+<!-- EXPANDED GPS MAP OVERLAY -->
+<div id="mapModal">
+  <div class="map-modal-head">
+    <span class="map-modal-title">Bản đồ chọn địa danh &amp; tọa độ GPS (Nhập tên hoặc nhấp / kéo ghim A, B)</span>
+    <div class="map-pick-group">
+      <button id="btnPickAModal" class="pick-btn active-a" type="button">Chấm A</button>
+      <button id="btnPickBModal" class="pick-btn" type="button">Chấm B</button>
+      <button id="btnCloseMapModal" class="pick-btn" type="button">Thu gọn</button>
+    </div>
+  </div>
+  <div class="modal-search-bar">
+    <div class="place-row" style="margin:0">
+      <div class="place-input-wrap">
+        <span class="place-badge a">A</span>
+        <input id="inPlaceAModal" class="place-input" type="text" placeholder="Nhập địa danh xuất phát..." autocomplete="off">
+        <button id="btnFindAModal" class="place-btn" type="button">Tìm</button>
+      </div>
+      <div id="sugAModal" class="suggest-list"></div>
+    </div>
+    <div class="place-row" style="margin:0">
+      <div class="place-input-wrap">
+        <span class="place-badge b">B</span>
+        <input id="inPlaceBModal" class="place-input" type="text" placeholder="Nhập địa danh điểm đến..." autocomplete="off">
+        <button id="btnFindBModal" class="place-btn" type="button">Tìm</button>
+      </div>
+      <div id="sugBModal" class="suggest-list"></div>
+    </div>
+    <button id="btnSwapABModal" class="place-btn" type="button">A ⇄ B</button>
+  </div>
+  <div id="mapModalBody"></div>
+</div>
+
+<script src="/leaflet/leaflet.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/three/build/three.module.js",
+    "three/addons/": "/three/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

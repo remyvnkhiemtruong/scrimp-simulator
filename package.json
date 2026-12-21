@@ -1,0 +1,18 @@
+{
+  "name": "scrimp-simulator",
+  "version": "1.0.0",
+  "description": "3D virtual operation simulator for AI shrimp sorting machine and cold-chain/oxygen transport prediction",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0",
+    "leaflet": "^1.9.4",
+    "three": "^0.160.0"
+  }
+}
